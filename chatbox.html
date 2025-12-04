@@ -102,6 +102,7 @@
     line-height:1.3;
     font-size:14px;
     position:relative;
+    white-space:pre-wrap;
   }
   .meta {display:block;font-size:11px;color:var(--muted);margin-top:8px}
 
@@ -164,12 +165,13 @@
     width:40px;height:40px;border-radius:8px;display:flex;align-items:center;justify-content:center;cursor:pointer;
     background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
     border:1px solid rgba(255,255,255,0.02);
+    user-select:none;
   }
 
   .small {font-size:12px;color:var(--muted);margin-top:8px;text-align:right}
 
   /* responsive */
-  @media (max-width:980px){ .app{flex-direction:column;align-items:center} .panel{width:100%;max-width:420px} .chat-wrap{width:100%}}
+  @media (max-width:980px){ .app{flex-direction:column;align-items:center} .panel{width:100%;max-width:420px} .chat-wrap{width:100%} }
 </style>
 </head>
 <body>
@@ -206,7 +208,7 @@
 
     <div class="hint">Mic & Hosting:</div>
     <div style="font-size:13px;color:var(--muted);line-height:1.4;margin-top:6px">
-      • Microphone needs a secure context (HTTPS) in many browsers. If mic doesn't work locally, publish to GitHub Pages (free) — instructions below. <br>
+      • Microphone needs a secure context (HTTPS) in many browsers. If mic doesn't work locally, publish to GitHub Pages (free). <br>
       • Chat is saved locally in your browser for proof.
     </div>
   </div>
@@ -237,7 +239,11 @@
 </div>
 
 <script>
-/* === Utility & state === */
+/* ===========================
+   Sathi AI — Complete page JS
+   =========================== */
+
+/* === Elements & state === */
 const chatEl = document.getElementById('chat');
 const inputEl = document.getElementById('user');
 const sendBtn = document.getElementById('sendBtn');
@@ -252,21 +258,22 @@ const micStatus = document.getElementById('micStatus');
 let recognition = null;
 let listening = false;
 
+/* === Helpers === */
 function nowStamp(){ return new Date().toLocaleString(); }
 
 function addMessage(text, who='bot', opts={showMeta:true}) {
   const d = document.createElement('div');
   d.className = 'msg ' + (who==='user' ? 'user' : 'bot');
 
-  // allow newlines
-  const safe = text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+  // sanitize & allow basic newlines
+  const safe = String(text).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
   d.innerHTML = safe + (opts.showMeta ? `<span class="meta">${who==='user' ? 'You' : 'Sathi AI'} • ${nowStamp()}</span>` : '');
   chatEl.appendChild(d);
   chatEl.scrollTop = chatEl.scrollHeight;
 }
 
 /* Typing indicator */
-function showTyping(duration=700){
+function showTyping(){
   const t = document.createElement('div');
   t.className = 'typing';
   t.innerHTML = '<div class="dot d1"></div><div class="dot d2"></div><div class="dot d3"></div>';
@@ -274,64 +281,181 @@ function showTyping(duration=700){
   chatEl.scrollTop = chatEl.scrollHeight;
   return t;
 }
-
-/* Clear typing */
 function removeElem(el){ if(el && el.parentNode) el.parentNode.removeChild(el); }
 
-/* === Bot brain === */
-/* Arrays for jokes, facts, motivational quotes */
-const JOKES = [
-  "Why did the programmer quit his job? Because he didn't get arrays (a raise)!",
-  "I told my computer I needed a break, and it said: 'No problem — I'll go to sleep.'"
-];
-const FACTS = [
-  "Nepal's internet & mobile usage is growing fast — small digital projects reach many students.",
-  "Practice testing (doing past papers) is one of the best ways to improve exam scores."
-];
-const MOTIV = [
-  "Small daily progress compounds. Do one small thing today and repeat tomorrow.",
-  "Failure is feedback — learn one thing and try again. You are capable."
+/* === Bot knowledge (handcrafted replies) === */
+const baseReplies = {
+  // greetings
+  "hello": [
+    "Hey! How can I help you today?",
+    "Hello! What’s going on?",
+    "Hi! Tell me how I can support you?",
+    "Hey! I’m here. What do you need?"
+  ],
+  "hi": [
+    "Hi! How are you feeling today?",
+    "Hello! What can I do for you?",
+    "Hey, nice to see you!",
+    "Hi! What’s up?"
+  ],
+  "namaste": [
+    "नमस्ते! कस्तो छ? म यहाँ छु।",
+    "नमस्ते — तपाईंलाई कसरी सहयोग गर्न सक्छु?"
+  ],
+
+  // study / exam
+  "exam": [
+    "Exams feel heavy. Try 25-minute focused sessions, active recall, and timed past papers.",
+    "Plan small goals: today's target can be 2 topics. Start with the weakest one first."
+  ],
+  "exam pressure": [
+    "Take a deep breath. Break tasks into tiny steps and focus on one thing at a time.",
+    "Pressure is normal. Make a quick plan and tell me one problem you can fix now."
+  ],
+  "study": [
+    "Use short sessions (25-40 min) and quick reviews after each session.",
+    "Teach someone else — that’s one of the best ways to remember things."
+  ],
+
+  // emotions / mental health (supportive)
+  "sad": [
+    "I'm sorry you're feeling sad. Want to talk about it?",
+    "It's okay to feel this way. What's happening?"
+  ],
+  "not feeling good": [
+    "I'm sorry you're feeling this. Do you want to share more?",
+    "I’m here. Tell me what happened and when it started."
+  ],
+  "lonely": [
+    "You’re not alone. Would you like tips on connecting with classmates or study groups?",
+    "Sometimes joining a small study group helps a lot. Want ideas?"
+  ],
+  "depressed": [
+    "I’m really sorry you’re feeling depressed. Please consider telling a trusted adult. If you are in danger, contact emergency services.",
+    "Talking to a counselor or teacher can help — do you want to know how to approach them?"
+  ],
+  "anxious": [
+    "Try slow breathing: inhale 4 seconds, hold 4, exhale 4. Repeat a few times.",
+    "Grounding helps: name 5 things you can see, 4 you can touch, 3 you can hear."
+  ],
+
+  // practical help
+  "sleep": [
+    "Improve sleep: reduce screens 30 min before bed, set a regular time, and try relaxing breathing.",
+    "If you can't sleep, try a calm walk or light reading before bed."
+  ],
+  "how": [
+    "Tell me what you want to know how to do, and I'll give step-by-step help.",
+    "I can explain step-by-step — tell me the exact topic."
+  ],
+  "when": [
+    "It depends on your schedule. Tell me when you're free and I’ll suggest a plan.",
+    "A good time is when you feel least distracted — many students do best in the morning or after a short rest."
+  ],
+  "why": [
+    "Here is why: I'll explain the reason step-by-step if you tell me the exact question.",
+    "Understanding 'why' helps — give me the topic and I’ll break it down."
+  ],
+
+  // misc
+  "thank you": [
+    "You're welcome!",
+    "Anytime! Glad to help.",
+    "No problem — keep me posted."
+  ],
+  "thanks": [
+    "Happy to help!",
+    "You’re welcome — good luck!"
+  ],
+  "joke": [
+    "Why did the programmer quit his job? Because he didn't get arrays (a raise)!",
+    "Why do programmers prefer dark mode? Because light attracts bugs."
+  ],
+  "fact": [
+    "Practice testing (doing past papers) is a top way to improve exam scores.",
+    "Breaking study into short sessions improves memory retention."
+  ],
+  "who": [
+    "I'm Sathi AI — a student support chatbot built by Sunil Pant. I provide study tips and mental-health suggestions in Nepali & English.",
+    "Sathi AI helps with study strategies, small motivation, and quick tips. Not a replacement for professional help."
+  ],
+  "greet": [
+    "Namaste! I'm Sathi AI. How are you feeling today?",
+    "Hi! I'm here to help — tell me how you feel."
+  ],
+  "college": [
+    "For college apps: highlight impact, coding projects, and leadership. I can help you draft one-paragraph entries.",
+    "Show how your project helped others, include metrics (users, hours), and a short demo video."
+  ]
+};
+
+/* Generic patterns to produce many variations without huge code */
+const genericPatterns = [
+  "I see. Tell me more about that.",
+  "That sounds important. What happened next?",
+  "I understand. How does that make you feel?",
+  "Okay — let’s break this down step by step.",
+  "Hmm, interesting. Can you give one example?",
+  "I hear you. What do you want to do next?",
+  "Let's find one small action you can take now.",
+  "It’s okay to feel that way. I’m with you.",
+  "We can make a plan together — tell me your timeline.",
+  "Good question — here's a simple explanation."
 ];
 
-/* Detect intent */
+/* Build an array with many short variations (keeps code small but replies varied) */
+let autoReplies = [];
+for (let i = 0; i < 40; i++) {
+  for (let p of genericPatterns) {
+    autoReplies.push(p + (i===0 ? "" : " (tip " + i + ")"));
+  }
+}
+// autoReplies now contains many variations for fallback responses
+
+/* === Intent detection === */
 function detectIntent(text){
-  const t = text.toLowerCase();
+  const t = String(text).toLowerCase();
 
-  // Crisis detection
+  // Crisis keywords (urgent)
   const crisis = ["suicide","kill myself","i want to die","end my life","self harm","suicidal",
-    "marna","ma marna","aafai marne","aafnai marne","aafai marrne"];
-  for(const k of crisis) if(t.includes(k)) return {int:'crisis',lang: /[\u0900-\u097F]/.test(k) ? 'np':'en'};
+    "marna","ma marna","aafai marne","aafai marrne","aafnai marne"];
+  for(const k of crisis) if(t.includes(k)) return {int:'crisis',lang: /[\u0900-\u097F]/.test(t) ? 'np':'en'};
 
-  // math solver pattern: starts with "solve" or "calculate" or "solve 3+2"
-  if(t.startsWith('solve ') || t.startsWith('calculate ') || /^[-\d\.\s\+\*\/\(\)]+$/.test(t) || t.startsWith('solve:') ) {
-    // We'll try to extract expression
+  // Math detection
+  // allow "solve 3+2" or plain math expression
+  if(t.startsWith('solve ') || t.startsWith('calculate ') || t.startsWith('solve:') || /^[\d\-\+\*\/\.\s\(\)]+$/.test(t)) {
     const expr = t.replace(/^(solve|calculate|solve:)\s*/,'').trim();
     if(expr.length>0) return {int:'math', expr};
   }
-  // english keywords
-  if(/\b(exam|test|finals|board)\b/.test(t)) return {int:'exam'};
-  if(/\b(stress|stressed|pressure|overwhelmed|anxiety)\b/.test(t)) return {int:'pressure'};
-  if(/\b(sleep|insomnia|nindra|nindra audaina|sutana)\b/.test(t)) return {int:'sleep'};
-  if(/\b(confidence|confident|doubt|bharosa|confidence kam)\b/.test(t)) return {int:'confidence'};
-  if(/\b(lonely|alone|eklo|ekla)\b/.test(t)) return {int:'lonely'};
-  if(/\b(motivate|motivation|inspire)\b/.test(t)) return {int:'motivate'};
-  if(/\b(joke|jokes)\b/.test(t)) return {int:'joke'};
-  if(/\b(fact|facts)\b/.test(t)) return {int:'fact'};
-  if(/\b(time|date|what time|today)\b/.test(t)) return {int:'time'};
-  if(/\b(weather|rain|snow|temperature)\b/.test(t)) return {int:'weather'};
-  if(/\b(who are you|who r you|who you)\b/.test(t)) return {int:'who'};
-  if(/\b(hi|hello|namaste|hey)\b/.test(t)) return {int:'greet'};
-  if(/\b(college|admission|apply|sat|application)\b/.test(t)) return {int:'college'};
-  // fallback
+
+  // Keywords -> intents
+  const map = [
+    {re: /\b(exam|test|final|board)\b/, int: 'exam'},
+    {re: /\b(pressure|stressed|stress|overwhelmed|anxiety|anxious)\b/, int: 'pressure'},
+    {re: /\b(sleep|insomnia|nindra|nindra audaina|sutana)\b/, int: 'sleep'},
+    {re: /\b(confidence|confident|doubt|bharosa)\b/, int: 'confidence'},
+    {re: /\b(lonely|alone|eklo|ekla)\b/, int: 'lonely'},
+    {re: /\b(motivate|motivation|inspire)\b/, int: 'motivate'},
+    {re: /\b(joke|jokes)\b/, int: 'joke'},
+    {re: /\b(fact|facts)\b/, int: 'fact'},
+    {re: /\b(time|date|what time|today)\b/, int: 'time'},
+    {re: /\b(weather|rain|temperature|climate)\b/, int: 'weather'},
+    {re: /\b(who are you|who r you|who you)\b/, int: 'who'},
+    {re: /\b(hi|hello|namaste|hey)\b/, int: 'greet'},
+    {re: /\b(college|admission|apply|sat|application)\b/, int: 'college'},
+    {re: /\b(thank you|thanks|thx)\b/, int: 'thanks'}
+  ];
+
+  for(const m of map) if(m.re.test(t)) return {int: m.int};
+
   return {int:'fallback'};
 }
 
-/* Safe math evaluation (only digits and operators) */
+/* Safe math evaluation (restrict characters) */
 function safeEval(expr){
   // allow only numbers, spaces and + - * / ( ) . characters
   if(!/^[0-9\.\s\+\-\*\/\(\)]+$/.test(expr)) return {err:'Expression contains invalid characters.'};
   try{
-    // eslint-disable-next-line no-eval
     const result = Function('"use strict"; return (' + expr + ')')();
     if(result === Infinity || isNaN(result)) return {err:'Invalid result.'};
     return {val: result};
@@ -342,94 +466,116 @@ function safeEval(expr){
 function generateReply(text){
   const d = detectIntent(text);
 
+  // crisis -> urgent
   if(d.int === 'crisis'){
-    const msg = "If you are thinking about harming yourself, please contact local emergency services now and reach out to a trusted adult. You are not alone.";
+    const msg = "If you are thinking about harming yourself, please contact local emergency services now and reach out to a trusted adult. You are not alone. If possible, call your local emergency line or a crisis hotline immediately.";
     return {text: msg, urgent:true};
   }
+
+  // math
   if(d.int === 'math'){
-    const res = safeEval(d.expr || text);
+    const expr = d.expr || text;
+    const res = safeEval(expr);
     if(res.err) return {text: "I couldn't solve that: " + res.err};
     return {text: `Answer: ${res.val}`};
   }
-  if(d.int === 'exam'){
-    return {text: "Exams are stressful. Try 25-minute focused sessions (Pomodoro), active recall, and timed past-paper practice."};
-  }
-  if(d.int === 'pressure'){
-    return {text: "Pressure from family or studies is common. Try talking to one trusted person and break tasks into small steps."};
+
+  // mapped intents
+  if(d.int === 'exam' || d.int === 'pressure'){
+    return {text: "Exams are stressful. Try Pomodoro (25 min study + 5 min break), active recall, and timed past-paper practice. Tell me one subject and I’ll give a short plan."};
   }
   if(d.int === 'sleep'){
-    return {text: "Improve sleep: avoid screens 30 minutes before bed, keep a regular schedule, and try 4-4-4 breathing before sleep."};
+    return {text: "To sleep better: reduce screens 30 minutes before bed, keep a consistent schedule, avoid caffeine late in the day, and try calm breathing (4-4-4)."};
   }
   if(d.int === 'confidence'){
-    return {text: "Lack of confidence doesn't equal lack of ability. List 3 small wins you had this week — celebrate them."};
+    return {text: "Build confidence by tracking small wins. List 3 things you did well this week — celebrate them."};
   }
   if(d.int === 'lonely'){
-    return {text: "You're not alone. Consider joining a study group or telling a friend or teacher how you feel."};
+    return {text: "Feeling lonely is tough. Try joining a study group, club, or share how you feel with a classmate. Small social steps help."};
   }
   if(d.int === 'motivate'){
-    return {text: MOTIV[Math.floor(Math.random()*MOTIV.length)]};
+    return {text: "Keep a tiny daily plan — 30 minutes focused work counts. Small progress every day becomes big results."};
   }
   if(d.int === 'joke'){
-    return {text: JOKES[Math.floor(Math.random()*JOKES.length)]};
+    return {text: "Why did the student eat his homework? Because the teacher said it was a piece of cake!"};
   }
   if(d.int === 'fact'){
-    return {text: FACTS[Math.floor(Math.random()*FACTS.length)]};
+    return {text: "Practice testing (doing past papers) is proven to be one of the most effective study strategies."};
   }
   if(d.int === 'time'){
     return {text: "Current time: " + new Date().toLocaleString()};
   }
   if(d.int === 'weather'){
-    return {text: "Weather check: I can't access live weather offline, but generally carry a light jacket during monsoon season in Nepal."};
+    return {text: "I can't fetch live weather in this offline version. For Nepal, keep an umbrella during monsoon and a light jacket during cool months."};
   }
-  if(d.int === 'who'){
-    return {text: "I'm Sathi AI — a student support chatbot built by Sunil Pant. I provide study tips and mental-health suggestions in Nepali & English."};
-  }
-  if(d.int === 'greet'){
-    return {text: "Namaste! I'm Sathi AI. How are you feeling today?"};
+  if(d.int === 'who' || d.int === 'greet'){
+    // sometimes user typed 'greet'
+    const arr = baseReplies['greet'] || baseReplies['hello'];
+    return {text: arr[Math.floor(Math.random()*arr.length)]};
   }
   if(d.int === 'college'){
-    return {text: "For college apps: show impact, leadership, code (GitHub), and a small demo video. I can help you draft a 1-paragraph activity description."};
+    return {text: "Highlight impact in your college app: users helped, hours spent, technical skills used, and a short demo video. I can help draft descriptions."};
   }
-  // fallback: try to respond with basic empathy + ask for clarification
-  return {text: "Thanks for sharing. Could you tell me a little more? (Or try keywords: exam, pressure, nindra audaina, solve 3+5)"};
+  if(d.int === 'thanks'){
+    return {text: baseReplies['thank you'][Math.floor(Math.random()*baseReplies['thank you'].length)]};
+  }
+
+  // check direct keyword matches in baseReplies for flexible matching
+  for (let key in baseReplies) {
+    if (text.toLowerCase().includes(key)) {
+      const arr = baseReplies[key];
+      return {text: arr[Math.floor(Math.random()*arr.length)]};
+    }
+  }
+
+  // fallback: use a varied auto reply
+  return {text: autoReplies[Math.floor(Math.random()*autoReplies.length)]};
 }
 
-/* === Send flow (handles typing animation) === */
+/* === Send flow & UI handling === */
 function userSend(text){
   if(!text || !text.trim()) return;
   addMessage(text, 'user');
   // show typing
   const t = showTyping();
+  // simulate thinking time (shorter for short messages)
+  const delay = 500 + Math.min(1200, text.length * 8);
   setTimeout(()=> {
     removeElem(t);
     const bot = generateReply(text);
     addMessage(bot.text || "Sorry I couldn't respond.", 'bot');
-    if(bot.urgent) setTimeout(()=> alert(bot.text), 200);
-  }, 700 + Math.min(700, text.length*10) );
+    if(bot.urgent) {
+      // urgent alerted after message
+      setTimeout(()=> {
+        try { alert(bot.text); } catch(e) {}
+      }, 200);
+    }
+  }, delay);
 }
 
-/* === Buttons & keyboard === */
+/* Buttons & keyboard */
 sendBtn.addEventListener('click', ()=>{ userSend(inputEl.value); inputEl.value=''; inputEl.focus(); });
 inputEl.addEventListener('keypress', (e)=>{ if(e.key==='Enter'){ userSend(inputEl.value); inputEl.value=''; }} );
 
-/* === Mic setup === */
+/* === Microphone setup (SpeechRecognition) === */
 function setupMic(){
   micStatus.innerText = "Mic: checking…";
-  if(!('SpeechRecognition' in window) && !('webkitSpeechRecognition' in window)){
+  // browser compatibility
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if(!SR){
     micStatus.innerText = "Mic: not supported in this browser";
     micBtn.title = "Mic not supported";
     micBtn.style.opacity = 0.6;
     return;
   }
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   recognition = new SR();
-  recognition.lang = 'en-IN'; // accepts English; Nepali phrases may be recognized OK in some browsers
+  recognition.lang = 'en-IN'; // good for English; Nepali may work sometimes
   recognition.interimResults = false;
   recognition.maxAlternatives = 1;
 
-  recognition.onstart = ()=>{ listening=true; micStatus.innerText = "Mic: listening… (click to stop)"; micBtn.style.background = '#0b3a3a'; }
+  recognition.onstart = ()=>{ listening=true; micStatus.innerText = "Mic: listening… (click to stop)"; micBtn.style.background = '#063b34'; }
   recognition.onend = ()=>{ listening=false; micStatus.innerText = "Mic: idle"; micBtn.style.background = ''; }
-  recognition.onerror = (e)=>{ console.warn('mic error', e); micStatus.innerText = "Mic: error"; alert("Microphone error: " + (e.error||'unknown')); }
+  recognition.onerror = (e)=>{ console.warn('mic error', e); micStatus.innerText = "Mic: error"; }
 
   recognition.onresult = (ev) => {
     const text = ev.results[0][0].transcript;
@@ -483,14 +629,12 @@ clearLocalBtn.addEventListener('click', ()=>{ if(confirm('Delete saved chat?')) 
 downloadBtn.addEventListener('click', downloadChat);
 copyBtn.addEventListener('click', copyChat);
 
-/* init */
+/* initialize mic & initial message */
 setupMic();
-
-// Initial welcome
 setTimeout(()=>{ addMessage("Namaste! I'm Sathi AI — your study & mental support buddy in Nepal. Try: 'exam', 'pressure', 'nindra audaina', or 'solve 3+5'. Your chat will be saved in the browser for proof.", 'bot') }, 300);
 
-/* restore on load if exists */
-document.addEventListener('DOMContentLoaded', ()=>{ const h = localStorage.getItem('sathi_chat_v1'); if(h) { /*keep empty until user restores*/ } });
+/* Optional: restore flag check (not auto-restoring) */
+document.addEventListener('DOMContentLoaded', ()=>{ /* placeholder if you want auto actions later */ });
 
 </script>
 
